@@ -1,0 +1,8 @@
+name = "gift-h5"
+pages_build_output_dir = "./public"
+compatibility_date = "2025-10-01"
+
+# 把 /api/* 交给后端 Worker（内部用 Durable Object 存数据）
+[[services]]
+binding = "API"
+service = "gift-h5-api"

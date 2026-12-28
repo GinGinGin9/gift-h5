@@ -1,0 +1,11 @@
+name = "gift-h5-api"
+main = "worker.js"
+compatibility_date = "2025-10-01"
+
+[[durable_objects.bindings]]
+name = "GIFT"
+class_name = "GiftRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["GiftRoom"]

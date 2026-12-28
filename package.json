@@ -1,0 +1,14 @@
+{
+  "name": "gift-h5",
+  "version": "1.0.0",
+  "private": true,
+  "description": "互换礼物抽签 · Cloudflare Workers 版",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "local": "node server.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
