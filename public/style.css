@@ -407,6 +407,10 @@ body {
   border-top: 1px solid #f1e7da;
 }
 
+.time-edit .switch-row {
+  margin: 12px 0 8px;
+}
+
 .picker-row {
   display: flex;
   gap: 8px;

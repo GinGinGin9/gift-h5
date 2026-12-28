@@ -21,7 +21,6 @@ const PUBLIC_DIR = path.join(__dirname, 'public')
 const DATA_FILE = path.join(__dirname, 'data', 'db.json')
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_BODY = 64 * 1024
-const MIN_REVEAL_DELAY = 60 * 1000
 const DEFAULT_PORT = 8787
 
 const MIME = {
@@ -128,32 +127,23 @@ function createApp(opts) {
   /* ------------------------------ 业务逻辑 ------------------------------ */
 
   function createRoom(payload, uid) {
-    const name = clean(payload.name, 20)
-    const meaning = clean(payload.meaning, 120)
+    // 先只建房间（名称 + 发起人），名字 / 礼物寓意 / 揭晓时间都进房间之后再填
     const roomName = clean(payload.roomName, 30) || '互换礼物'
-    const revealAt = Number(payload.revealAt)
-    const avoidMutual = !!payload.avoidMutual
     const nowMs = now()
-
-    if (!name) fail('请填写你的名字')
-    if (!meaning) fail('请填写礼物的寓意')
-    if (!Number.isFinite(revealAt)) fail('揭晓时间不正确')
-    if (revealAt < nowMs + MIN_REVEAL_DELAY) fail('揭晓时间至少要晚于现在 1 分钟')
-
     const code = genCode()
     db.rooms[code] = {
       code,
       name: roomName,
       creatorUid: uid,
-      creatorName: name,
-      revealAt,
+      creatorName: '',
+      revealAt: 0,
       revealed: false,
       drawn: false,
-      avoidMutual,
+      avoidMutual: false,
       createdAt: nowMs,
       drawnAt: 0,
       revealedAt: 0,
-      members: [{ id: newId(), uid, name, meaning, isCreator: true, joinedAt: nowMs }],
+      members: [],
       pairs: null
     }
     saveDb()
@@ -186,6 +176,7 @@ function createApp(opts) {
         joinedAt: now()
       })
     }
+    if (room.creatorUid === uid) room.creatorName = name
     saveDb()
     return { code: room.code }
   }
@@ -232,7 +223,7 @@ function createApp(opts) {
         revealed: !!room.revealed,
         drawn: !!room.drawn,
         avoidMutual: !!room.avoidMutual,
-        creatorName: room.creatorName,
+        creatorName: room.creatorName || '发起人',
         isCreator: room.creatorUid === uid
       },
       me: me ? { id: me.id, name: me.name, meaning: me.meaning } : null,
@@ -252,6 +243,7 @@ function createApp(opts) {
     const room = mustRoom(payload.code)
     if (room.creatorUid !== uid) fail('只有发起人可以抽签', 'FORBIDDEN')
     if (room.drawn) fail('已经抽过签了')
+    if (!room.revealAt) fail('先定好揭晓时间，再开始抽签')
     if (room.members.length < 2) fail('至少要有 2 个人才能抽签')
 
     room.pairs = buildPairs(
@@ -275,16 +267,27 @@ function createApp(opts) {
     return { revealed: true }
   }
 
-  function updateReveal(payload, uid) {
+  function updateSettings(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid !== uid) fail('只有发起人可以修改揭晓时间', 'FORBIDDEN')
+    if (room.creatorUid !== uid) fail('只有发起人可以修改设置', 'FORBIDDEN')
     if (room.revealed) fail('已经揭晓了')
-    const revealAt = Number(payload.revealAt)
-    if (!Number.isFinite(revealAt)) fail('揭晓时间不正确')
-    if (revealAt < now() + 10 * 1000) fail('揭晓时间要晚于现在')
-    room.revealAt = revealAt
+
+    let changed = false
+    if (payload.revealAt !== undefined && payload.revealAt !== null) {
+      const revealAt = Number(payload.revealAt)
+      if (!Number.isFinite(revealAt) || revealAt <= 0) fail('揭晓时间不正确')
+      if (revealAt < now() + 10 * 1000) fail('揭晓时间要晚于现在')
+      room.revealAt = revealAt
+      changed = true
+    }
+    if (typeof payload.avoidMutual === 'boolean') {
+      if (room.drawn) fail('已经抽签了，不能再改这个设置')
+      room.avoidMutual = payload.avoidMutual
+      changed = true
+    }
+    if (!changed) fail('没有要修改的内容')
     saveDb()
-    return { revealAt }
+    return { revealAt: room.revealAt, avoidMutual: !!room.avoidMutual }
   }
 
   function removeMember(payload, uid) {
@@ -342,7 +345,8 @@ function createApp(opts) {
     join: joinRoom,
     draw: draw,
     reveal: revealNow,
-    time: updateReveal,
+    time: updateSettings,
+    settings: updateSettings,
     remove: removeMember,
     leave: leaveRoom
   }

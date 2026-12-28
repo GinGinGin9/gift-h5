@@ -8,7 +8,6 @@
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const MAX_BODY = 64 * 1024
-const DEFAULT_MIN_DELAY = 60 * 1000
 
 class Fail extends Error {
   constructor(message, code) {
@@ -144,33 +143,24 @@ function mustRoom(db, rawCode) {
   return room
 }
 
-function createRoom(db, payload, uid, minDelay) {
-  const name = clean(payload.name, 20)
-  const meaning = clean(payload.meaning, 120)
+function createRoom(db, payload, uid) {
+  // 先只建房间（名称 + 发起人），名字 / 礼物寓意 / 揭晓时间都进房间之后再填
   const roomName = clean(payload.roomName, 30) || '互换礼物'
-  const revealAt = Number(payload.revealAt)
-  const avoidMutual = !!payload.avoidMutual
   const nowMs = Date.now()
-
-  if (!name) fail('请填写你的名字')
-  if (!meaning) fail('请填写礼物的寓意')
-  if (!Number.isFinite(revealAt)) fail('揭晓时间不正确')
-  if (revealAt < nowMs + minDelay) fail('揭晓时间至少要晚于现在 1 分钟')
-
   const code = genCode(db)
   db.rooms[code] = {
     code,
     name: roomName,
     creatorUid: uid,
-    creatorName: name,
-    revealAt,
+    creatorName: '',
+    revealAt: 0,
     revealed: false,
     drawn: false,
-    avoidMutual,
+    avoidMutual: false,
     createdAt: nowMs,
     drawnAt: 0,
     revealedAt: 0,
-    members: [{ id: newId(), uid, name, meaning, isCreator: true, joinedAt: nowMs }],
+    members: [],
     pairs: null
   }
   return { data: { code }, dirty: true }
@@ -202,6 +192,7 @@ function joinRoom(db, payload, uid) {
       joinedAt: Date.now()
     })
   }
+  if (room.creatorUid === uid) room.creatorName = name
   return { data: { code: room.code }, dirty: true }
 }
 
@@ -245,7 +236,7 @@ function roomPayload(room, uid) {
         revealed: !!room.revealed,
         drawn: !!room.drawn,
         avoidMutual: !!room.avoidMutual,
-        creatorName: room.creatorName,
+        creatorName: room.creatorName || '发起人',
         isCreator: room.creatorUid === uid
       },
       me: me ? { id: me.id, name: me.name, meaning: me.meaning } : null,
@@ -266,6 +257,7 @@ function drawRoom(db, payload, uid) {
   const room = mustRoom(db, payload.code)
   if (room.creatorUid !== uid) fail('只有发起人可以抽签', 'FORBIDDEN')
   if (room.drawn) fail('已经抽过签了')
+  if (!room.revealAt) fail('先定好揭晓时间，再开始抽签')
   if (room.members.length < 2) fail('至少要有 2 个人才能抽签')
 
   room.pairs = buildPairs(
@@ -287,15 +279,26 @@ function revealRoom(db, payload, uid) {
   return { data: { revealed: true }, dirty: true }
 }
 
-function updateReveal(db, payload, uid) {
+function updateSettings(db, payload, uid) {
   const room = mustRoom(db, payload.code)
-  if (room.creatorUid !== uid) fail('只有发起人可以修改揭晓时间', 'FORBIDDEN')
+  if (room.creatorUid !== uid) fail('只有发起人可以修改设置', 'FORBIDDEN')
   if (room.revealed) fail('已经揭晓了')
-  const revealAt = Number(payload.revealAt)
-  if (!Number.isFinite(revealAt)) fail('揭晓时间不正确')
-  if (revealAt < Date.now() + 10 * 1000) fail('揭晓时间要晚于现在')
-  room.revealAt = revealAt
-  return { data: { revealAt }, dirty: true }
+
+  let changed = false
+  if (payload.revealAt !== undefined && payload.revealAt !== null) {
+    const revealAt = Number(payload.revealAt)
+    if (!Number.isFinite(revealAt) || revealAt <= 0) fail('揭晓时间不正确')
+    if (revealAt < Date.now() + 10 * 1000) fail('揭晓时间要晚于现在')
+    room.revealAt = revealAt
+    changed = true
+  }
+  if (typeof payload.avoidMutual === 'boolean') {
+    if (room.drawn) fail('已经抽签了，不能再改这个设置')
+    room.avoidMutual = payload.avoidMutual
+    changed = true
+  }
+  if (!changed) fail('没有要修改的内容')
+  return { data: { revealAt: room.revealAt, avoidMutual: !!room.avoidMutual }, dirty: true }
 }
 
 function removeMember(db, payload, uid) {
@@ -323,7 +326,8 @@ const POST_ROUTES = {
   join: joinRoom,
   draw: drawRoom,
   reveal: revealRoom,
-  time: updateReveal,
+  time: updateSettings,
+  settings: updateSettings,
   remove: removeMember,
   leave: leaveRoom
 }
@@ -362,7 +366,6 @@ export class GiftRoom {
 
   async fetch(request) {
     const url = new URL(request.url)
-    const minDelay = Number(this.env.MIN_REVEAL_MS || DEFAULT_MIN_DELAY)
 
     try {
       if (url.pathname === '/api/ping') {
@@ -400,12 +403,6 @@ export class GiftRoom {
           fail('请求格式不对', 'BAD_JSON')
         }
       }
-      if (action === 'create') {
-        const out = createRoom(db, payload, uid, minDelay)
-        if (out.dirty) await this.saveDb(db)
-        return sendJson(200, ok(out.data))
-      }
-
       const out = fn(db, payload, uid)
       if (out.dirty) await this.saveDb(db)
       return sendJson(200, ok(out.data))

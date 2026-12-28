@@ -83,6 +83,13 @@
     return (days > 0 ? days + ' 天 ' : '') + pad(h) + ':' + pad(m) + ':' + pad(sec)
   }
 
+  function defaultRevealDate() {
+    var d = new Date()
+    d.setHours(20, 0, 0, 0)
+    if (d.getTime() < Date.now() + 10 * 60 * 1000) d.setDate(d.getDate() + 1)
+    return d
+  }
+
   function toast(msg) {
     var el = $('toast')
     el.textContent = msg
@@ -243,28 +250,12 @@
       '</div>' +
       '<div class="card">' +
       '<div class="card-title">发起一场互换</div>' +
-      '<div class="card-sub">发起人也要参与抽签，先填好自己的信息</div>' +
+      '<div class="card-sub">先建个房间，名字、揭晓时间这些进房间后再填</div>' +
       '<div class="field"><div class="label">房间名称（选填）</div>' +
       '<input class="input" id="c-room" placeholder="比如：2026 年会互换礼物" maxlength="30" value="' +
       esc(f.roomName) +
       '" /></div>' +
-      '<div class="field"><div class="label">你的名字</div>' +
-      '<input class="input" id="c-name" placeholder="比如：小鱼" maxlength="20" value="' +
-      esc(f.name) +
-      '" /></div>' +
-      '<div class="field"><div class="label">你这份礼物的寓意</div>' +
-      '<textarea class="textarea" id="c-meaning" placeholder="一句话提示，比如“给熬夜的人一点温暖”，不要直接说是什么" maxlength="120">' +
-      esc(f.meaning) +
-      '</textarea></div>' +
-      '<div class="field"><div class="label">统一揭晓时间</div>' +
-      '<input class="input" id="c-reveal" type="datetime-local" value="' +
-      esc(f.revealLocal) +
-      '" /></div>' +
-      '<div class="row switch-row"><div class="switch-text">' +
-      '<div class="label">避免两人互送</div><div class="muted">3 人以上才有区别</div></div>' +
-      '<input class="switch" type="checkbox" id="c-avoid" ' +
-      (f.avoidMutual ? 'checked' : '') +
-      ' /></div>' +
+      '<div class="readonly-tip" style="margin-bottom:14px">建好后：填自己的名字和礼物寓意 → 定揭晓时间 → 发链接给朋友 → 抽签</div>' +
       '<button class="btn" data-act="create" ' +
       (state.busy === 'create' ? 'disabled' : '') +
       '>' +
@@ -307,31 +298,16 @@
   function onCreate() {
     if (state.busy) return
     var f = state.form
-    var name = (f.name || '').trim()
-    var meaning = (f.meaning || '').trim()
-    if (!name) return toast('先填一下你的名字')
-    if (!meaning) return toast('写一句礼物的寓意吧')
-    var revealAt = fromLocalInput(f.revealLocal)
-    if (!revealAt || revealAt < Date.now() + 60 * 1000) {
-      return toast('揭晓时间要晚于现在 1 分钟以上')
-    }
+    var roomName = (f.roomName || '').trim()
 
     state.busy = 'create'
     renderHome()
-    api('POST', '/api/create', {
-      name: name,
-      meaning: meaning,
-      roomName: (f.roomName || '').trim(),
-      revealAt: revealAt,
-      avoidMutual: !!f.avoidMutual
-    })
+    api('POST', '/api/create', { roomName: roomName })
       .then(function (d) {
         state.busy = ''
-        state.form.name = ''
-        state.form.meaning = ''
         state.form.roomName = ''
-        saveRoom(d.code, 'creator', (f.roomName || '').trim() || '互换礼物')
-        toast('房间已创建，把链接或二维码发给朋友吧')
+        saveRoom(d.code, 'creator', roomName || '互换礼物')
+        toast('房间已创建，先填你自己的信息吧')
         location.hash = '#/room/' + d.code
       })
       .catch(function (err) {
@@ -396,10 +372,10 @@
       (state.showQR ? '收起二维码' : '二维码') +
       '</button></div></div>' +
       '<div class="room-note">' +
-      esc(room.creatorName) +
-      ' 发起 · ' +
-      members.length +
-      ' 人参与' +
+      (members.length
+        ? esc(room.creatorName) + ' 发起 · ' + members.length + ' 人参与'
+        : '还没有人填写信息') +
+      (room.revealAt ? '' : ' · 还没定揭晓时间') +
       (drawn ? ' · 已抽签' : '') +
       (revealed ? ' · 已揭晓' : '') +
       '</div>' +
@@ -412,12 +388,14 @@
       html +=
         '<div class="card">' +
         '<div class="card-title">' +
-        (state.editing ? '修改我的信息' : '加入这场互换') +
+        (state.editing ? '修改我的信息' : room.isCreator ? '先填你自己的信息' : '加入这场互换') +
         '</div>' +
         '<div class="card-sub">' +
         (state.editing
           ? '抽签前可以改名字和礼物寓意'
-          : '礼物寓意是给抽到的人看的提示，不直接说礼物是什么') +
+          : room.isCreator
+            ? '你是发起人，填好名字和礼物寓意，再把链接发给朋友'
+            : '礼物寓意是给抽到的人看的提示，不直接说礼物是什么') +
         '</div>' +
         '<div class="field"><div class="label">你的名字</div>' +
         '<input class="input" id="jn" placeholder="比如：小鱼" maxlength="20" value="' +
@@ -460,28 +438,44 @@
   function waitHtml(room, drawn, d) {
     var creator = !!room.isCreator
     var busy = state.busy
-    var html =
-      '<div class="card wait">' +
-      '<div class="card-title">' +
-      (drawn ? '结果已封存' : '还在等大家加入') +
-      '</div>' +
-      '<div class="card-sub">统一揭晓时间 ' +
-      esc(fmtDateTime(room.revealAt)) +
-      '</div>' +
-      '<div class="countdown-label">距离揭晓还有</div>' +
-      '<div class="countdown" data-countdown>' +
-      esc(fmtLeft(room.revealAt - (Date.now() + state.offset))) +
-      '</div>'
+    var hasTime = !!room.revealAt
+    var html = '<div class="card wait">'
+
+    if (hasTime) {
+      html +=
+        '<div class="card-title">' +
+        (drawn ? '结果已封存' : '还在等大家加入') +
+        '</div>' +
+        '<div class="card-sub">统一揭晓时间 ' +
+        esc(fmtDateTime(room.revealAt)) +
+        '</div>' +
+        '<div class="countdown-label">距离揭晓还有</div>' +
+        '<div class="countdown" data-countdown>' +
+        esc(fmtLeft(room.revealAt - (Date.now() + state.offset))) +
+        '</div>'
+    } else {
+      html +=
+        '<div class="card-title">还没定揭晓时间</div>' +
+        '<div class="card-sub">' +
+        (creator
+          ? '点下面的按钮定个时间，定好后大家就能看到倒计时'
+          : '等发起人定好时间，这里就会开始倒计时') +
+        '</div>'
+    }
 
     if (!drawn) {
       if (creator) {
-        html +=
-          '<button class="btn" data-act="draw" ' +
-          (busy ? 'disabled' : '') +
-          '>' +
-          (busy === 'draw' ? '抽签中…' : '开始抽签') +
-          '</button>' +
-          '<div class="readonly-tip">人齐了点这里，抽完结果会封存，到点自动揭晓</div>'
+        if (hasTime) {
+          html +=
+            '<button class="btn" data-act="draw" ' +
+            (busy ? 'disabled' : '') +
+            '>' +
+            (busy === 'draw' ? '抽签中…' : '开始抽签') +
+            '</button>' +
+            '<div class="readonly-tip">人齐了点这里，抽完结果会封存，到点自动揭晓</div>'
+        } else {
+          html += '<div class="readonly-tip">先定好揭晓时间，再开始抽签</div>'
+        }
       } else {
         html += '<div class="readonly-tip">等发起人抽签，抽完就把结果封存起来</div>'
       }
@@ -497,12 +491,23 @@
       html += '<div class="readonly-tip">想提前揭晓？要由发起人来点哦 · 不到时间任何人都看不到结果</div>'
     }
 
-    if (room.isCreator) {
+    if (creator && !hasTime && !state.editingTime) {
       html +=
-        '<div class="time-edit"><button class="link-btn" data-act="toggle-time">' +
-        (state.editingTime ? '收起' : '修改揭晓时间') +
-        '</button>'
+        '<button class="btn" data-act="toggle-time" ' +
+        (busy ? 'disabled' : '') +
+        '>设置揭晓时间</button>'
+    }
+
+    if (creator) {
+      html += '<div class="time-edit">'
+      if (hasTime) {
+        html +=
+          '<button class="link-btn" data-act="toggle-time">' +
+          (state.editingTime ? '收起' : '修改时间 / 设置') +
+          '</button>'
+      }
       if (state.editingTime) {
+        if (!hasTime) html += '<div class="label" style="margin-bottom:8px">设置揭晓时间</div>'
         html +=
           '<div class="picker-row">' +
           '<input class="input" type="date" id="ed-date" value="' +
@@ -511,9 +516,15 @@
           '<input class="input" type="time" id="ed-time" value="' +
           esc(state.editTime) +
           '" /></div>' +
-          '<button class="btn btn-sm btn-ghost" data-act="save-time" ' +
+          '<div class="row switch-row">' +
+          '<div class="switch-text"><div class="label">避免两人互送</div><div class="muted">3 人以上才有区别</div></div>' +
+          '<input class="switch" type="checkbox" id="ed-avoid" ' +
+          (state.editAvoid ? 'checked' : '') +
+          (drawn ? ' disabled' : '') +
+          ' /></div>' +
+          '<button class="btn btn-sm" data-act="save-time" ' +
           (busy ? 'disabled' : '') +
-          '>确定修改</button>'
+          '>保存设置</button>'
       }
       html += '</div>'
     }
@@ -660,6 +671,7 @@
     state.data = d
     state.error = ''
     state.offset = d.serverNow - Date.now()
+    state.editAvoid = !!d.room.avoidMutual
     if (d.me) saveRoom(d.room.code, d.room.isCreator ? 'creator' : 'member', d.room.name)
     document.title = (d.room.name || '互换礼物') + ' · 互换礼物抽签'
 
@@ -712,6 +724,7 @@
   function updateCountdownDom() {
     var d = state.data
     if (!d || !d.room) return
+    if (!d.room.revealAt) return
     var left = d.room.revealAt - (Date.now() + state.offset)
     var el = document.querySelector('[data-countdown]')
     var text = fmtLeft(left)
@@ -749,7 +762,7 @@
         state.editing = false
         state.joinName = ''
         state.joinMeaning = ''
-        toast(isEdit ? '已保存' : '已加入')
+        toast(isEdit ? '已保存' : state.data && state.data.room && state.data.room.isCreator ? '已填好' : '已加入')
         loadRoom(true)
       })
       .catch(function (err) {
@@ -813,6 +826,24 @@
       })
   }
 
+  function saveAvoid(val) {
+    if (state.busy) return
+    state.busy = 'avoid'
+    renderRoom()
+    api('POST', '/api/time', { code: state.code, avoidMutual: !!val })
+      .then(function () {
+        state.busy = ''
+        toast(val ? '已开启：避免两人互送' : '已关闭：避免两人互送')
+        loadRoom(true)
+      })
+      .catch(function (err) {
+        state.busy = ''
+        state.editAvoid = !val
+        renderRoom()
+        toast(err.message || '保存失败')
+      })
+  }
+
   function onSaveTime() {
     if (state.busy) return
     var revealAt = fromLocalInput(state.editDate + 'T' + state.editTime)
@@ -823,7 +854,7 @@
       .then(function () {
         state.busy = ''
         state.editingTime = false
-        toast('揭晓时间已更新')
+        toast('已保存')
         loadRoom(true)
       })
       .catch(function (err) {
@@ -865,6 +896,10 @@
     else if (t.id === 'jm') state.joinMeaning = t.value
     else if (t.id === 'ed-date') state.editDate = t.value
     else if (t.id === 'ed-time') state.editTime = t.value
+    else if (t.id === 'ed-avoid' && e.type === 'change') {
+      state.editAvoid = !!t.checked
+      if (state.data && state.data.room && !state.data.room.drawn) saveAvoid(state.editAvoid)
+    }
   }
 
   function onClick(e) {
@@ -917,9 +952,16 @@
     if (act === 'toggle-time') {
       state.editingTime = !state.editingTime
       if (state.editingTime && state.data.room) {
-        var dt = new Date(state.data.room.revealAt)
-        state.editDate = fmtDate(dt)
-        state.editTime = fmtTime(dt)
+        if (state.data.room.revealAt) {
+          var dt = new Date(state.data.room.revealAt)
+          state.editDate = fmtDate(dt)
+          state.editTime = fmtTime(dt)
+        } else {
+          var dd = defaultRevealDate()
+          state.editDate = fmtDate(dd)
+          state.editTime = fmtTime(dd)
+        }
+        state.editAvoid = !!state.data.room.avoidMutual
       }
       renderRoom()
       return
