@@ -6,7 +6,7 @@
 
 ## 玩法
 
-1. 发起人打开 <https://gift-h5.pages.dev>，填「名字」「礼物寓意」「统一揭晓时间」，点「创建房间」，拿到 6 位房间码。
+1. 发起人打开 <https://gift-h5.pages.dev>，填「房间名称」（选填，默认「互换礼物」）、「你的名字」「礼物寓意」「统一揭晓时间」，点「创建房间」，拿到 6 位房间码。
 2. 点「复制链接」或「二维码」发给朋友；朋友打开链接 → 填名字 + 礼物寓意 → 加入。
 3. 人齐后发起人点「开始抽签」→ 结果封存，页面只显示倒计时。
 4. 到点自动揭晓；发起人也可以随时点「立刻揭晓」。
@@ -87,7 +87,7 @@ cd .. && npx wrangler pages deploy --branch main    # 部署站点（改 public/
 | --- | --- | --- |
 | GET | `/api/ping` | 健康检查，返回 `serverNow` |
 | GET | `/api/room?code=XXXXXX` | 房间状态；只有揭晓后且是成员才会带 `result` |
-| POST | `/api/create` | 创建房间 `{ name, meaning, revealAt, avoidMutual }` |
+| POST | `/api/create` | 创建房间 `{ roomName, name, meaning, revealAt, avoidMutual }` |
 | POST | `/api/join` | 加入 / 修改自己的信息 `{ code, name, meaning }` |
 | POST | `/api/draw` | 抽签（仅发起人） |
 | POST | `/api/reveal` | 立刻揭晓（仅发起人） |

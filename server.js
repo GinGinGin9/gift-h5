@@ -130,6 +130,7 @@ function createApp(opts) {
   function createRoom(payload, uid) {
     const name = clean(payload.name, 20)
     const meaning = clean(payload.meaning, 120)
+    const roomName = clean(payload.roomName, 30) || '互换礼物'
     const revealAt = Number(payload.revealAt)
     const avoidMutual = !!payload.avoidMutual
     const nowMs = now()
@@ -142,6 +143,7 @@ function createApp(opts) {
     const code = genCode()
     db.rooms[code] = {
       code,
+      name: roomName,
       creatorUid: uid,
       creatorName: name,
       revealAt,
@@ -225,6 +227,7 @@ function createApp(opts) {
     return {
       room: {
         code: room.code,
+        name: room.name || '互换礼物',
         revealAt: room.revealAt,
         revealed: !!room.revealed,
         drawn: !!room.drawn,

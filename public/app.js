@@ -15,7 +15,7 @@
     editing: false,
     joinName: '',
     joinMeaning: '',
-    form: { name: '', meaning: '', revealLocal: '', avoidMutual: false, joinCode: '' },
+    form: { name: '', meaning: '', roomName: '', revealLocal: '', avoidMutual: false, joinCode: '' },
     offset: 0,
     lastCountdown: '',
     pollTick: 0,
@@ -122,17 +122,18 @@
     }
   }
 
-  function saveRoom(code, role) {
+  function saveRoom(code, role, name) {
     var list = getRooms()
     var hit = null
     for (var i = 0; i < list.length; i++) {
       if (list[i].code === code) hit = list[i]
     }
-    if (hit && hit.role === role) return
+    var displayName = name || '互换礼物'
+    if (hit && hit.role === role && (hit.name || '互换礼物') === displayName) return
     var next = list.filter(function (r) {
       return r.code !== code
     })
-    next.unshift({ code: code, role: role || 'member' })
+    next.unshift({ code: code, role: role || 'member', name: displayName })
     try {
       localStorage.setItem(ROOMS_KEY, JSON.stringify(next.slice(0, 30)))
     } catch (e) {}
@@ -221,9 +222,11 @@
               '<div class="room-item" data-act="open-room" data-code="' +
               esc(r.code) +
               '">' +
-              '<div><div class="room-code">' +
+              '<div><div class="room-name-item">' +
+              esc(r.name || '互换礼物') +
+              '</div><div class="muted">房间码 ' +
               esc(r.code) +
-              '</div><div class="muted">' +
+              ' · ' +
               (r.role === 'creator' ? '我发起的' : '我参与的') +
               '</div></div>' +
               '<div class="room-go">进入 ›</div></div>'
@@ -241,6 +244,10 @@
       '<div class="card">' +
       '<div class="card-title">发起一场互换</div>' +
       '<div class="card-sub">发起人也要参与抽签，先填好自己的信息</div>' +
+      '<div class="field"><div class="label">房间名称（选填）</div>' +
+      '<input class="input" id="c-room" placeholder="比如：2026 年会互换礼物" maxlength="30" value="' +
+      esc(f.roomName) +
+      '" /></div>' +
       '<div class="field"><div class="label">你的名字</div>' +
       '<input class="input" id="c-name" placeholder="比如：小鱼" maxlength="20" value="' +
       esc(f.name) +
@@ -314,6 +321,7 @@
     api('POST', '/api/create', {
       name: name,
       meaning: meaning,
+      roomName: (f.roomName || '').trim(),
       revealAt: revealAt,
       avoidMutual: !!f.avoidMutual
     })
@@ -321,7 +329,8 @@
         state.busy = ''
         state.form.name = ''
         state.form.meaning = ''
-        saveRoom(d.code, 'creator')
+        state.form.roomName = ''
+        saveRoom(d.code, 'creator', (f.roomName || '').trim() || '互换礼物')
         toast('房间已创建，把链接或二维码发给朋友吧')
         location.hash = '#/room/' + d.code
       })
@@ -373,11 +382,14 @@
 
     var html = ''
     html +=
-      '<div class="card room-head"><div class="row"><div>' +
-      '<div class="muted">房间码</div>' +
-      '<div class="code-big" data-act="copy-code">' +
+      '<div class="card room-head"><div class="row"><div class="room-title">' +
+      '<div class="room-name">' +
+      esc(room.name || '互换礼物') +
+      '</div>' +
+      '<div class="code-row"><span class="muted">房间码</span>' +
+      '<span class="code-big" data-act="copy-code">' +
       esc(room.code) +
-      '</div></div>' +
+      '</span></div></div>' +
       '<div class="head-actions">' +
       '<button class="btn btn-sm btn-ghost" data-act="copy-link">复制链接</button>' +
       '<button class="btn btn-sm btn-gold" data-act="toggle-qr">' +
@@ -648,7 +660,8 @@
     state.data = d
     state.error = ''
     state.offset = d.serverNow - Date.now()
-    if (d.me) saveRoom(d.room.code, d.room.isCreator ? 'creator' : 'member')
+    if (d.me) saveRoom(d.room.code, d.room.isCreator ? 'creator' : 'member', d.room.name)
+    document.title = (d.room.name || '互换礼物') + ' · 互换礼物抽签'
 
     if (d.room.revealed) {
       stopTimers()
@@ -838,6 +851,7 @@
     var t = e.target
     if (!t || !t.id) return
     if (t.id === 'c-name') state.form.name = t.value
+    else if (t.id === 'c-room') state.form.roomName = t.value
     else if (t.id === 'c-meaning') state.form.meaning = t.value
     else if (t.id === 'c-reveal') state.form.revealLocal = t.value
     else if (t.id === 'c-avoid') state.form.avoidMutual = !!t.checked
@@ -873,7 +887,9 @@
 
     if (act === 'copy-code') return copyText(state.data.room.code)
     if (act === 'copy-link') {
-      return copyText('来一起互换礼物：' + inviteUrl(state.data.room.code))
+      return copyText(
+        '来「' + (state.data.room.name || '互换礼物') + '」一起互换礼物：' + inviteUrl(state.data.room.code)
+      )
     }
     if (act === 'toggle-qr') {
       state.showQR = !state.showQR

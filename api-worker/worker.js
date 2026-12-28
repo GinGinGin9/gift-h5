@@ -147,6 +147,7 @@ function mustRoom(db, rawCode) {
 function createRoom(db, payload, uid, minDelay) {
   const name = clean(payload.name, 20)
   const meaning = clean(payload.meaning, 120)
+  const roomName = clean(payload.roomName, 30) || '互换礼物'
   const revealAt = Number(payload.revealAt)
   const avoidMutual = !!payload.avoidMutual
   const nowMs = Date.now()
@@ -159,6 +160,7 @@ function createRoom(db, payload, uid, minDelay) {
   const code = genCode(db)
   db.rooms[code] = {
     code,
+    name: roomName,
     creatorUid: uid,
     creatorName: name,
     revealAt,
@@ -238,6 +240,7 @@ function roomPayload(room, uid) {
     data: {
       room: {
         code: room.code,
+        name: room.name || '互换礼物',
         revealAt: room.revealAt,
         revealed: !!room.revealed,
         drawn: !!room.drawn,

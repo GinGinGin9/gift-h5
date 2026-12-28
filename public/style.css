@@ -192,11 +192,15 @@ body {
 }
 
 .code-big {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 800;
-  letter-spacing: 4px;
+  letter-spacing: 3px;
   color: #c2432f;
   cursor: pointer;
+}
+
+.room-item .room-name-item {
+  line-height: 1.35;
 }
 
 .empty {
@@ -309,6 +313,34 @@ body {
 
 .room-head {
   padding-bottom: 13px;
+}
+
+.room-title {
+  min-width: 0;
+  flex: 1;
+  padding-right: 10px;
+}
+
+.room-name {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.35;
+  color: #2b201b;
+  word-break: break-word;
+  margin-bottom: 6px;
+}
+
+.code-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.room-name-item {
+  font-size: 17px;
+  font-weight: 700;
+  color: #2b201b;
+  word-break: break-word;
 }
 
 .head-actions {
