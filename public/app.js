@@ -181,7 +181,7 @@
       })
       .catch(function (err) {
         if (err && err.code) throw err
-        var e = new Error('连不上服务器：确认电脑上服务还开着，手机和电脑在同一个 Wi-Fi')
+        var e = new Error('连不上服务器：检查一下网络，然后刷新重试')
         e.code = 'NETWORK'
         throw e
       })
@@ -380,7 +380,7 @@
       (revealed ? ' · 已揭晓' : '') +
       '</div>' +
       (state.showQR
-        ? '<div class="qr-box"><div class="qr-img" id="qr-slot"></div><div class="muted">同一 Wi-Fi 下用微信扫这个码就能加入</div></div>'
+        ? '<div class="qr-box"><div class="qr-img" id="qr-slot"></div><div class="muted">用微信扫这个码，或者把链接发到群里，点开就能加入</div></div>'
         : '') +
       '</div>'
 
