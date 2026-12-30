@@ -159,10 +159,10 @@ function createApp(opts) {
     if (!name) fail('请填写你的名字')
     if (!meaning) fail('请填写礼物的寓意')
 
-    const dup = room.members.find((m) => m.uid !== uid && m.name === name)
+    const mine = memberOf(room, uid)
+    const dup = room.members.find((m) => m !== mine && m.name === name)
     if (dup) fail('这个名字已经被用了，换一个吧', 'DUP_NAME')
 
-    const mine = room.members.find((m) => m.uid === uid)
     if (mine) {
       mine.name = name
       mine.meaning = meaning
@@ -170,15 +170,45 @@ function createApp(opts) {
       room.members.push({
         id: newId(),
         uid,
+        uids: [uid],
+        claimCode: genClaimCode(room),
         name,
         meaning,
         isCreator: room.creatorUid === uid,
         joinedAt: now()
       })
     }
-    if (room.creatorUid === uid) room.creatorName = name
+    const cm = room.members.find((m) => m.isCreator)
+    if (cm) room.creatorName = cm.name
+    else if (room.creatorUid === uid) room.creatorName = name
     saveDb()
     return { code: room.code }
+  }
+
+  // 一个成员可以绑定多台设备（uids）；老数据只有 uid 字段
+  function memberUids(m) {
+    if (Array.isArray(m.uids)) return m.uids
+    return m.uid ? [m.uid] : []
+  }
+
+  function memberOf(room, uid) {
+    return room.members.find((m) => memberUids(m).indexOf(uid) !== -1) || null
+  }
+
+  function isCreator(room, uid) {
+    const c = room.members.find((m) => m.isCreator)
+    if (c) return memberUids(c).indexOf(uid) !== -1
+    return room.creatorUid === uid
+  }
+
+  function genClaimCode(room) {
+    const used = room.members.map((m) => m.claimCode || '')
+    for (let i = 0; i < 50; i++) {
+      let cc = ''
+      for (let k = 0; k < 6; k++) cc += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]
+      if (used.indexOf(cc) === -1) return cc
+    }
+    fail('生成身份码失败，请重试')
   }
 
   function getRoom(rawCode, uid) {
@@ -196,15 +226,31 @@ function createApp(opts) {
       saveDb()
     }
 
-    const me = room.members.find((m) => m.uid === uid) || null
+    // 老数据补全：多设备绑定 + 身份码
+    room.members.forEach((m) => {
+      if (!Array.isArray(m.uids)) {
+        m.uids = memberUids(m)
+        dirty = true
+      }
+      if (!m.claimCode) {
+        m.claimCode = genClaimCode(room)
+        dirty = true
+      }
+    })
+
+    const me = memberOf(room, uid)
     let result = null
     if (room.revealed && me && room.pairs) {
       const byUid = {}
       room.members.forEach((m) => {
-        byUid[m.uid] = m
+        memberUids(m).forEach((u) => {
+          byUid[u] = m
+        })
+        if (m.uid) byUid[m.uid] = m
       })
-      const out = room.pairs.find((p) => p.from === uid)
-      const inc = room.pairs.find((p) => p.to === uid)
+      const myKeys = memberUids(me).concat(me.uid ? [me.uid] : [])
+      const out = room.pairs.find((p) => myKeys.indexOf(p.from) !== -1)
+      const inc = room.pairs.find((p) => myKeys.indexOf(p.to) !== -1)
       const toM = out ? byUid[out.to] : null
       const fromM = inc ? byUid[inc.from] : null
       result = {
@@ -224,15 +270,15 @@ function createApp(opts) {
         drawn: !!room.drawn,
         avoidMutual: !!room.avoidMutual,
         creatorName: room.creatorName || '发起人',
-        isCreator: room.creatorUid === uid
+        isCreator: isCreator(room, uid)
       },
-      me: me ? { id: me.id, name: me.name, meaning: me.meaning } : null,
+      me: me ? { id: me.id, name: me.name, meaning: me.meaning, claimCode: me.claimCode } : null,
       members: room.members.map((m) => ({
         id: m.id,
         name: m.name,
         meaning: m.meaning,
         isCreator: !!m.isCreator,
-        isSelf: m.uid === uid
+        isSelf: me === m
       })),
       result,
       serverNow: nowMs
@@ -241,7 +287,7 @@ function createApp(opts) {
 
   function draw(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid !== uid) fail('只有发起人可以抽签', 'FORBIDDEN')
+    if (!isCreator(room, uid)) fail('只有发起人可以抽签', 'FORBIDDEN')
     if (room.drawn) fail('已经抽过签了')
     if (!room.revealAt) fail('先定好揭晓时间，再开始抽签')
     if (room.members.length < 2) fail('至少要有 2 个人才能抽签')
@@ -258,7 +304,7 @@ function createApp(opts) {
 
   function revealNow(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid !== uid) fail('只有发起人可以提前揭晓', 'FORBIDDEN')
+    if (!isCreator(room, uid)) fail('只有发起人可以提前揭晓', 'FORBIDDEN')
     if (!room.drawn) fail('还没有抽签，抽完签才能揭晓')
     if (room.revealed) return { revealed: true }
     room.revealed = true
@@ -269,7 +315,7 @@ function createApp(opts) {
 
   function updateSettings(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid !== uid) fail('只有发起人可以修改设置', 'FORBIDDEN')
+    if (!isCreator(room, uid)) fail('只有发起人可以修改设置', 'FORBIDDEN')
     if (room.revealed) fail('已经揭晓了')
 
     let changed = false
@@ -292,11 +338,11 @@ function createApp(opts) {
 
   function removeMember(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid !== uid) fail('只有发起人可以移除成员', 'FORBIDDEN')
+    if (!isCreator(room, uid)) fail('只有发起人可以移除成员', 'FORBIDDEN')
     if (room.drawn) fail('已经抽签了，不能再改成员')
     const idx = room.members.findIndex((m) => m.id === payload.memberId)
     if (idx < 0) fail('成员不存在')
-    if (room.members[idx].uid === room.creatorUid) fail('不能移除发起人')
+    if (room.members[idx].isCreator) fail('不能移除发起人')
     room.members.splice(idx, 1)
     saveDb()
     return { removed: 1 }
@@ -304,12 +350,41 @@ function createApp(opts) {
 
   function leaveRoom(payload, uid) {
     const room = mustRoom(payload.code)
-    if (room.creatorUid === uid) fail('发起人不能退出房间')
+    if (isCreator(room, uid)) fail('发起人不能退出房间')
     if (room.drawn) fail('已经抽签了，不能退出')
-    const idx = room.members.findIndex((m) => m.uid === uid)
-    if (idx >= 0) room.members.splice(idx, 1)
+    const mine = memberOf(room, uid)
+    if (mine) {
+      mine.uids = memberUids(mine).filter((x) => x !== uid)
+      if (!mine.uids.length) {
+        const idx = room.members.indexOf(mine)
+        if (idx >= 0) room.members.splice(idx, 1)
+      }
+    }
     saveDb()
     return { left: true }
+  }
+
+  // 用身份码把旧身份接到这台设备（可多设备同时用，原设备不受影响）
+  function claimMember(payload, uid) {
+    const room = mustRoom(payload.code)
+    const cc = String(payload.claimCode || '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 6)
+    if (!cc) fail('请输入身份码')
+
+    const target = room.members.find((m) => (m.claimCode || '') === cc)
+    if (!target) fail('身份码不对，检查一下再试', 'NO_CLAIM')
+    if (memberUids(target).indexOf(uid) !== -1) {
+      return { code: room.code, claimed: true }
+    }
+    const mine = memberOf(room, uid)
+    if (mine) fail('这台设备已经是房间里的成员了', 'ALREADY_MEMBER')
+
+    target.uids = memberUids(target).concat([uid])
+    if (target.isCreator) room.creatorUid = uid
+    saveDb()
+    return { code: room.code, claimed: true }
   }
 
   /* ------------------------------ HTTP ------------------------------ */
@@ -347,6 +422,7 @@ function createApp(opts) {
     reveal: revealNow,
     time: updateSettings,
     settings: updateSettings,
+    claim: claimMember,
     remove: removeMember,
     leave: leaveRoom
   }

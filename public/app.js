@@ -21,6 +21,8 @@
     pollTick: 0,
     revealTriggered: false,
     showQR: false,
+    showClaim: false,
+    claimCode: '',
     editingTime: false,
     editDate: '',
     editTime: '',
@@ -427,10 +429,13 @@
       if (!revealed) html += waitHtml(room, drawn, d)
       html += membersHtml(room, members, drawn)
       if (revealed) html += resultHtml(d)
+      html += idCardHtml(me)
       if (!revealed && !room.isCreator) {
         html += '<div class="footer-actions"><button class="link-btn" data-act="leave">退出房间</button></div>'
       }
     }
+
+    if (!me) html += claimCardHtml()
 
     return html
   }
@@ -574,6 +579,67 @@
     )
   }
 
+  function idCardHtml(me) {
+    if (!me || !me.claimCode) return ''
+    return (
+      '<div class="card id-card">' +
+      '<div class="row"><div>' +
+      '<div class="label" style="margin-bottom:2px">我的身份码</div>' +
+      '<div class="id-code">' +
+      esc(me.claimCode) +
+      '</div></div>' +
+      '<button class="btn btn-sm btn-ghost" data-act="copy-claim">复制</button></div>' +
+      '<div class="muted" style="margin-top:8px">想在手机 / 另一台设备上看房间和结果：在新设备打开房间链接 → 点「在别的设备上填过？用身份码继续」→ 输入这串码就行，原来那台设备不受影响。</div>' +
+      '</div>'
+    )
+  }
+
+  function claimCardHtml() {
+    return (
+      '<div class="card claim-card">' +
+      '<button class="link-btn" data-act="toggle-claim">' +
+      (state.showClaim ? '收起' : '在别的设备上填过？用身份码继续') +
+      '</button>' +
+      (state.showClaim
+        ? '<div class="claim-box">' +
+          '<div class="muted" style="margin-bottom:8px">在之前填过的那台设备上，房间页底部有「我的身份码」，输进来就能把身份接到这台设备（原设备不受影响）。</div>' +
+          '<div class="picker-row">' +
+          '<input class="input" id="claim-code" placeholder="6 位身份码" maxlength="6" value="' +
+          esc(state.claimCode) +
+          '" />' +
+          '<button class="btn btn-sm btn-claim" data-act="claim-submit" ' +
+          (state.busy === 'claim' ? 'disabled' : '') +
+          '>' +
+          (state.busy === 'claim' ? '…' : '继续') +
+          '</button></div></div>'
+        : '') +
+      '</div>'
+    )
+  }
+
+  function onClaimSubmit() {
+    if (state.busy) return
+    var cc = String(state.claimCode || '')
+      .trim()
+      .toUpperCase()
+    if (cc.length !== 6) return toast('身份码是 6 位字母数字')
+    state.busy = 'claim'
+    renderRoom()
+    api('POST', '/api/claim', { code: state.code, claimCode: cc })
+      .then(function () {
+        state.busy = ''
+        state.showClaim = false
+        state.claimCode = ''
+        toast('已接上你的身份')
+        loadRoom(true)
+      })
+      .catch(function (err) {
+        state.busy = ''
+        renderRoom()
+        toast(err.message || '切换失败')
+      })
+  }
+
   function resultHtml(d) {
     var r = d.result
     if (!r) {
@@ -636,6 +702,8 @@
     state.editing = false
     state.editingTime = false
     state.showQR = false
+    state.showClaim = false
+    state.claimCode = ''
     state.joinName = ''
     state.joinMeaning = ''
     state.lastCountdown = ''
@@ -865,7 +933,7 @@
   }
 
   function onLeave() {
-    if (!window.confirm('退出会删掉你填的名字和礼物寓意，抽签前可以重新加入。')) return
+    if (!window.confirm('退出后这台设备就不在房间里了；如果这是你唯一填过的设备，你的名字和寓意也会被删掉。抽签前可以重新加入。')) return
     api('POST', '/api/leave', { code: state.code })
       .then(function () {
         dropRoom(state.code)
@@ -896,6 +964,7 @@
     else if (t.id === 'jm') state.joinMeaning = t.value
     else if (t.id === 'ed-date') state.editDate = t.value
     else if (t.id === 'ed-time') state.editTime = t.value
+    else if (t.id === 'claim-code') state.claimCode = t.value
     else if (t.id === 'ed-avoid' && e.type === 'change') {
       state.editAvoid = !!t.checked
       if (state.data && state.data.room && !state.data.room.drawn) saveAvoid(state.editAvoid)
@@ -932,6 +1001,15 @@
       return
     }
     if (act === 'join-submit') return onJoinSubmit()
+    if (act === 'toggle-claim') {
+      state.showClaim = !state.showClaim
+      renderRoom()
+      return
+    }
+    if (act === 'claim-submit') return onClaimSubmit()
+    if (act === 'copy-claim') {
+      return copyText((state.data && state.data.me && state.data.me.claimCode) || '')
+    }
     if (act === 'edit') {
       var me = state.data.me || {}
       state.editing = true

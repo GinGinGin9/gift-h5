@@ -521,3 +521,38 @@ body {
   opacity: 1;
   transform: translate(-50%, 0);
 }
+
+/* ---------------- 身份码 ---------------- */
+
+.id-code {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: #c2432f;
+  font-variant-numeric: tabular-nums;
+}
+
+.claim-card {
+  text-align: center;
+}
+
+.claim-box {
+  margin-top: 12px;
+  text-align: left;
+}
+
+.claim-box .picker-row {
+  margin-bottom: 0;
+}
+
+.claim-box .input {
+  text-align: center;
+  letter-spacing: 3px;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.claim-box .btn-claim {
+  flex: none;
+  width: 76px;
+}
