@@ -326,6 +326,23 @@ function revealRoom(db, payload, uid) {
   return { data: { revealed: true }, dirty: true }
 }
 
+// 作废这次抽签，重新开放加入（成员的名字和寓意都保留）
+function doReopen(room) {
+  room.pairs = null
+  room.drawn = false
+  room.drawnAt = 0
+  room.revealed = false
+  room.revealedAt = 0
+  return { data: { reopened: true, members: room.members.length }, dirty: true }
+}
+
+function reopenRoom(db, payload, uid) {
+  const room = mustRoom(db, payload.code)
+  if (!isCreator(room, uid)) fail('只有发起人可以重新开放', 'FORBIDDEN')
+  if (!room.drawn && !room.revealed) fail('房间本来就是开放的，让朋友直接加入就行')
+  return doReopen(room)
+}
+
 function updateSettings(db, payload, uid) {
   const room = mustRoom(db, payload.code)
   if (!isCreator(room, uid)) fail('只有发起人可以修改设置', 'FORBIDDEN')
@@ -405,6 +422,7 @@ const POST_ROUTES = {
   time: updateSettings,
   settings: updateSettings,
   claim: claimMember,
+  reopen: reopenRoom,
   remove: removeMember,
   leave: leaveRoom
 }
@@ -467,7 +485,7 @@ export class GiftRoom {
 
       const action = url.pathname.replace(/^\/api\//, '')
       const fn = POST_ROUTES[action]
-      if (!fn) fail('未知操作', 'BAD_ACTION')
+      if (!fn && action !== 'admin/reopen') fail('未知操作', 'BAD_ACTION')
 
       let payload = {}
       const text = await request.text()
@@ -480,6 +498,15 @@ export class GiftRoom {
           fail('请求格式不对', 'BAD_JSON')
         }
       }
+      if (action === 'admin/reopen') {
+        const key = String(request.headers.get('x-admin-key') || '')
+        const expect = (this.env && this.env.ADMIN_KEY) || ''
+        if (!expect || key !== expect) fail('没有权限', 'FORBIDDEN')
+        const adm = doReopen(mustRoom(db, payload.code))
+        await this.saveDb(db)
+        return sendJson(200, ok(adm.data))
+      }
+
       const out = fn(db, payload, uid)
       if (out.dirty) await this.saveDb(db)
       return sendJson(200, ok(out.data))

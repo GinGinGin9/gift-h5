@@ -348,6 +348,20 @@ function createApp(opts) {
     return { removed: 1 }
   }
 
+  // 作废这次抽签，重新开放加入（成员的名字和寓意都保留）
+  function reopenRoom(payload, uid) {
+    const room = mustRoom(payload.code)
+    if (!isCreator(room, uid)) fail('只有发起人可以重新开放', 'FORBIDDEN')
+    if (!room.drawn && !room.revealed) fail('房间本来就是开放的，让朋友直接加入就行')
+    room.pairs = null
+    room.drawn = false
+    room.drawnAt = 0
+    room.revealed = false
+    room.revealedAt = 0
+    saveDb()
+    return { reopened: true, members: room.members.length }
+  }
+
   function leaveRoom(payload, uid) {
     const room = mustRoom(payload.code)
     if (isCreator(room, uid)) fail('发起人不能退出房间')
@@ -423,6 +437,7 @@ function createApp(opts) {
     time: updateSettings,
     settings: updateSettings,
     claim: claimMember,
+    reopen: reopenRoom,
     remove: removeMember,
     leave: leaveRoom
   }

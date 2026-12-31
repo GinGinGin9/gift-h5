@@ -430,6 +430,10 @@
       html += membersHtml(room, members, drawn)
       if (revealed) html += resultHtml(d)
       html += idCardHtml(me)
+      if (room.isCreator && (drawn || revealed)) {
+        html +=
+          '<div class="footer-actions"><button class="link-btn" data-act="reopen">重新开放加入（作废这次抽签）</button></div>'
+      }
       if (!revealed && !room.isCreator) {
         html += '<div class="footer-actions"><button class="link-btn" data-act="leave">退出房间</button></div>'
       }
@@ -637,6 +641,29 @@
         state.busy = ''
         renderRoom()
         toast(err.message || '切换失败')
+      })
+  }
+
+  function onReopen() {
+    if (state.busy) return
+    if (
+      !window.confirm(
+        '作废这次抽签、重新开放加入？配对结果会清掉，大家的名字和寓意都保留；等最后一位加入后，你再重新抽一次。'
+      )
+    )
+      return
+    state.busy = 'reopen'
+    renderRoom()
+    api('POST', '/api/reopen', { code: state.code })
+      .then(function () {
+        state.busy = ''
+        toast('已重新开放，等人齐了再抽一次')
+        loadRoom(true)
+      })
+      .catch(function (err) {
+        state.busy = ''
+        renderRoom()
+        toast(err.message || '操作失败')
       })
   }
 
@@ -1007,6 +1034,7 @@
       return
     }
     if (act === 'claim-submit') return onClaimSubmit()
+    if (act === 'reopen') return onReopen()
     if (act === 'copy-claim') {
       return copyText((state.data && state.data.me && state.data.me.claimCode) || '')
     }
